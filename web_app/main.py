@@ -929,4 +929,6 @@ async def get_all_quizzes():
 
 if __name__ == "__main__":
     import uvicorn # type: ignore
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    import sys
+    port = 8001 if "--port" in sys.argv and "8001" in sys.argv else 8000
+    uvicorn.run(app, host="0.0.0.0", port=port)

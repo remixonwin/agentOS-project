@@ -1,0 +1,11 @@
+.env
+venv/
+*.log
+deployment/config/.env.prod
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+cache/
+memory_storage/
+.DS_Store

@@ -1,0 +1,60 @@
+version: '3.8'
+
+services:
+  web-app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: dataset_web_app
+    ports:
+      - "8000:8000"
+    environment:
+      - PYTHONPATH=/app
+      - WEB_APP_HOST=0.0.0.0
+      - WEB_APP_PORT=8000
+      - HF_TOKEN=${HF_TOKEN}
+      - DATASET_CACHE_DIR=/app/cache/datasets
+      - ENABLE_DATASET_CACHE=true
+      - LOG_LEVEL=INFO
+    volumes:
+      - ./cache:/app/cache
+      - ./logs:/app/logs
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  nginx:
+    image: nginx:alpine
+    container_name: dataset_nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf
+      - ./nginx/ssl:/etc/nginx/ssl
+      - ../web_app/static:/var/www/static
+    depends_on:
+      - web-app
+    restart: unless-stopped
+
+  redis:
+    image: redis:alpine
+    container_name: dataset_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+
+volumes:
+  redis_data:
+    driver: local
+
+networks:
+  default:
+    name: dataset_network
