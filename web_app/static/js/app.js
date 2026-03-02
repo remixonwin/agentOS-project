@@ -128,51 +128,54 @@ class DatasetBrowser {
         // Initialize Telegram WebApp if available
         if (window.Telegram && window.Telegram.WebApp) {
             const webApp = window.Telegram.WebApp;
+
+            // Basic initialization - always safe
             webApp.ready();
             webApp.expand();
-            
-            // Check version before using advanced features
+
+            // Get version information
             const version = webApp.version || '6.0';
             console.log('Telegram WebApp version:', version);
-            
+
             // Parse version string (e.g., "6.0", "6.1", "7.0")
             const versionParts = version.split('.').map(Number);
             const majorVersion = versionParts[0] || 6;
             const minorVersion = versionParts[1] || 0;
-            
-            // Skip all advanced features for version 6.0
-            if (majorVersion === 6 && minorVersion === 0) {
-                console.log('Running on Telegram WebApp 6.0 - advanced features disabled');
-                return; // Exit early for version 6.0
-            }
-            
-            // Only set colors if supported (version 6.1+)
+
+            // Only use advanced features for versions 6.1+
             if (majorVersion > 6 || (majorVersion === 6 && minorVersion >= 1)) {
+                console.log('Using advanced Telegram WebApp features');
+
+                // Set colors with error handling
                 try {
-                    webApp.setHeaderColor('#6366f1');
-                    webApp.setBackgroundColor('#f9fafb');
+                    if (webApp.setHeaderColor) {
+                        webApp.setHeaderColor('#6366f1');
+                    }
+                    if (webApp.setBackgroundColor) {
+                        webApp.setBackgroundColor('#f9fafb');
+                    }
                     console.log('Theme colors set successfully');
                 } catch (e) {
-                    console.log('Color settings not supported:', e.message);
+                    console.log('Color settings failed:', e.message);
+                }
+
+                // Enable back button with error handling
+                if (webApp.BackButton) {
+                    try {
+                        webApp.BackButton.show();
+                        webApp.BackButton.onClick(() => {
+                            webApp.close();
+                        });
+                        console.log('BackButton enabled successfully');
+                    } catch (e) {
+                        console.log('BackButton setup failed:', e.message);
+                    }
                 }
             } else {
-                console.log('Color settings not supported in version', version);
+                console.log('Running on Telegram WebApp 6.0 - using basic features only');
             }
-            
-            // Only enable back button if supported (version 6.1+)
-            if ((majorVersion > 6 || (majorVersion === 6 && minorVersion >= 1)) && webApp.BackButton) {
-                try {
-                    webApp.BackButton.show();
-                    webApp.BackButton.onClick(() => {
-                        webApp.close();
-                    });
-                    console.log('BackButton enabled successfully');
-                } catch (e) {
-                    console.log('BackButton not supported:', e.message);
-                }
-            } else {
-                console.log('BackButton not supported in version', version);
-            }
+        } else {
+            console.log('Telegram WebApp not available - running in standalone mode');
         }
     }
 
@@ -265,19 +268,50 @@ class DatasetBrowser {
     }
 
     async loadDatasetDetails(datasetId) {
+        // Show loading state in modal
+        this.showLoadingModal();
+
         try {
             const response = await fetch(`/api/dataset/${encodeURIComponent(datasetId)}`);
             const data = await response.json();
 
-            if (data.success) {
+            if (data.success && data.dataset) {
                 this.showDatasetModal(data.dataset);
             } else {
-                this.showError(data.error || 'Failed to load dataset details');
+                this.showErrorModal(data.error || 'Failed to load dataset details');
             }
         } catch (error) {
-            this.showError('Network error. Please try again.');
+            this.showErrorModal('Network error. Please try again.');
             console.error('Dataset details error:', error);
         }
+    }
+
+    showLoadingModal() {
+        this.modalTitle.textContent = 'Loading...';
+        this.modalBody.innerHTML = `
+            <div class="loading-placeholder">
+                Loading dataset details...
+            </div>
+        `;
+        this.datasetModal.classList.remove('hidden');
+    }
+
+    showErrorModal(message) {
+        this.modalTitle.textContent = 'Error';
+        const errorDiv = document.createElement('div');
+        errorDiv.className = 'detail-section';
+        errorDiv.style.background = '#fef2f2';
+        errorDiv.style.borderColor = '#fecaca';
+        const title = document.createElement('h3');
+        title.style.color = '#dc2626';
+        title.textContent = '❌ Error';
+        const para = document.createElement('p');
+        para.textContent = message;
+        errorDiv.appendChild(title);
+        errorDiv.appendChild(para);
+        this.modalBody.innerHTML = '';
+        this.modalBody.appendChild(errorDiv);
+        this.datasetModal.classList.remove('hidden');
     }
 
     async analyzeDataset(datasetId) {
@@ -382,79 +416,107 @@ class DatasetBrowser {
     }
 
     showDatasetModal(dataset) {
-        this.modalTitle.textContent = dataset.id;
+        // Set modal title with fallback
+        this.modalTitle.textContent = dataset.title || dataset.id || 'Unknown Dataset';
 
-        const features = dataset.features ? dataset.features.join(', ') : 'Unknown';
-        const splits = dataset.splits ?
-            Object.entries(dataset.splits).map(([name, count]) =>
-                `${name}: ${this.formatNumber(count)}`
-            ).join(', ') : 'Unknown';
-        const tags = dataset.tags ? dataset.tags.join(', ') : 'None';
+        // Clean and prepare data
+        const cleanDescription = this.cleanText(dataset.description);
+        const features = dataset.features && dataset.features.length > 0
+            ? dataset.features.join(', ')
+            : 'Not specified';
+        const splits = dataset.splits && Object.keys(dataset.splits).length > 0
+            ? Object.entries(dataset.splits).map(([name, count]) =>
+                `${name}: ${this.formatNumber(count || 0)}`
+            ).join(', ')
+            : 'Not specified';
+        const tags = dataset.tags && dataset.tags.length > 0
+            ? dataset.tags.join(', ')
+            : 'No tags';
+        const tasks = dataset.tasks && dataset.tasks.length > 0
+            ? dataset.tasks
+            : [];
 
+        // Build modal HTML with better structure
         this.modalBody.innerHTML = `
             <div class="dataset-details">
                 <div class="detail-section">
-                    <h3>Description</h3>
-                    <p>${dataset.description || 'No description available'}</p>
+                    <h3>📝 Description</h3>
+                    <p>${cleanDescription || 'No description available for this dataset.'}</p>
                 </div>
                 
                 <div class="detail-section">
-                    <h3>Information</h3>
+                    <h3>📊 Information</h3>
                     <div class="info-grid">
                         <div class="info-item">
-                            <strong>Author:</strong> ${dataset.author}
+                            <strong>Author:</strong>
+                            <span>${this.cleanText(dataset.author) || 'Unknown'}</span>
                         </div>
                         <div class="info-item">
-                            <strong>License:</strong> ${dataset.license || 'Unknown'}
+                            <strong>License:</strong>
+                            <span>${this.cleanText(dataset.license) || 'Not specified'}</span>
                         </div>
                         <div class="info-item">
-                            <strong>Downloads:</strong> ${this.formatNumber(dataset.downloads || 0)}
+                            <strong>Downloads:</strong>
+                            <span>${this.formatNumber(dataset.downloads || 0)}</span>
                         </div>
                         <div class="info-item">
-                            <strong>Likes:</strong> ${this.formatNumber(dataset.likes || 0)}
+                            <strong>Likes:</strong>
+                            <span>${this.formatNumber(dataset.likes || 0)}</span>
                         </div>
                         <div class="info-item">
-                            <strong>Size:</strong> ${dataset.size_category || 'Unknown'}
+                            <strong>Size Category:</strong>
+                            <span>${dataset.size_category || 'Unknown'}</span>
                         </div>
                         <div class="info-item">
-                            <strong>Features:</strong> ${features}
+                            <strong>Features:</strong>
+                            <span>${features}</span>
                         </div>
                     </div>
                 </div>
                 
                 <div class="detail-section">
-                    <h3>Data Splits</h3>
+                    <h3>📦 Data Splits</h3>
                     <p>${splits}</p>
                 </div>
                 
+                ${tasks.length > 0 ? `
                 <div class="detail-section">
-                    <h3>Tasks</h3>
+                    <h3>🎯 Tasks</h3>
                     <div class="tags">
-                        ${(dataset.tasks || []).map(task =>
-            `<span class="task-tag">${this.formatTaskName(task)}</span>`
-        ).join('')}
+                        ${tasks.map(task => `<span class="task-tag">${this.formatTaskName(task)}</span>`).join('')}
                     </div>
                 </div>
+                ` : ''}
                 
                 <div class="detail-section">
-                    <h3>Tags</h3>
+                    <h3>🏷️ Tags</h3>
                     <p>${tags}</p>
                 </div>
                 
                 <div class="detail-section">
-                    <h3>Links</h3>
+                    <h3>🔗 Links</h3>
                     ${dataset.webpage ? `<a href="${dataset.webpage}" target="_blank">📄 Webpage</a><br>` : ''}
                     ${dataset.repository ? `<a href="${dataset.repository}" target="_blank">🔗 Repository</a>` : ''}
+                    ${!dataset.webpage && !dataset.repository ? '<p>No external links available</p>' : ''}
                 </div>
                 
                 <div class="detail-section">
-                    <h3>Usage</h3>
-                    <code>from datasets import load_dataset<br>dataset = load_dataset("${dataset.id}")</code>
+                    <h3>💻 Usage</h3>
+                    <code>from datasets import load_dataset<br>dataset = load_dataset("${dataset.id || 'unknown'}")</code>
                 </div>
             </div>
         `;
 
         this.datasetModal.classList.remove('hidden');
+    }
+
+    cleanText(text) {
+        if (!text || typeof text !== 'string') return '';
+        // Create element to safely encode HTML entities
+        const div = document.createElement('div');
+        div.textContent = text;
+        // Remove excessive whitespace
+        return div.innerHTML.replace(/\s+/g, ' ').replace(/^\*+|\*+$/g, '').trim();
     }
 
     showDatasetAnalysis(analysis) {
@@ -759,7 +821,12 @@ class DatasetBrowser {
 
         // Update question
         this.questionNumber.textContent = `Q${index + 1}`;
-        this.questionText.textContent = question.question;
+        const questionText = question.text || question.question;
+        // Warn if both fields exist but differ (potential data inconsistency)
+        if (question.text && question.question && question.text !== question.question) {
+            console.warn('Question data inconsistency:', question);
+        }
+        this.questionText.textContent = questionText;
 
         // Clear previous options
         this.optionsContainer.innerHTML = '';
@@ -777,47 +844,88 @@ class DatasetBrowser {
     }
 
     async handleAnswerSelect(selectedIndex) {
-        // Disable all option buttons
+        // Validate session exists first
+        if (!this.currentSession) {
+            this.showError('Session expired. Please restart the quiz.');
+            return;
+        }
+
+        // Disable all option buttons BEFORE any processing to prevent double-clicks
         const optionBtns = this.optionsContainer.querySelectorAll('.option-btn');
-        optionBtns.forEach(btn => {
-            btn.disabled = true;
-            btn.classList.remove('selected');
-        });
+        optionBtns.forEach(btn => btn.disabled = true);
 
         // Mark selected option
         optionBtns[selectedIndex].classList.add('selected');
 
-        const question = this.currentQuiz.questions[this.currentQuestionIndex];
-        const isCorrect = selectedIndex === question.correct_answer;
+        try {
+            // Submit answer to API and get result
+            const response = await fetch('/api/quiz/session/answer', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    session_id: this.currentSession.id,
+                    question_index: this.currentQuestionIndex,
+                    selected_option: selectedIndex
+                })
+            });
 
-        // Update score
-        if (isCorrect) {
-            this.score++;
-        }
-
-        // Store answer
-        this.answers.push({
-            question: question.question,
-            selectedAnswer: selectedIndex,
-            correctAnswer: question.correct_answer,
-            isCorrect: isCorrect,
-            explanation: question.explanation
-        });
-
-        // Visual feedback
-        optionBtns.forEach((btn, index) => {
-            if (index === question.correct_answer) {
-                btn.classList.add('correct');
-            } else if (index === selectedIndex && !isCorrect) {
-                btn.classList.add('incorrect');
+            if (!response.ok) {
+                optionBtns[selectedIndex].classList.remove('selected');
+                this.showError('Server error. Please try again.');
+                return;
             }
-        });
 
-        // Show feedback
-        this.showFeedback(isCorrect, question.explanation, question.correct_answer);
+            const data = await response.json();
 
-        // Update score display
-        this.quizScore.textContent = `Score: ${this.score}`;
+            if (!data.success) {
+                optionBtns[selectedIndex].classList.remove('selected');
+                this.showError('Failed to submit answer');
+                return;
+            }
+
+            const result = data.result;
+            const isCorrect = result.is_correct;
+            const correctOption = result.correct_option;
+            const explanation = result.explanation || '';
+
+            // Update score
+            if (isCorrect) {
+                this.score++;
+            }
+
+            const question = this.currentQuiz.questions[this.currentQuestionIndex];
+
+            // Store answer
+            this.answers.push({
+                question: question.text || question.question,
+                selectedAnswer: selectedIndex,
+                correctAnswer: correctOption,
+                isCorrect: isCorrect,
+                explanation: explanation
+            });
+
+            // Visual feedback
+            optionBtns.forEach((btn, index) => {
+                if (index === correctOption) {
+                    btn.classList.add('correct');
+                } else if (index === selectedIndex && !isCorrect) {
+                    btn.classList.add('incorrect');
+                }
+            });
+
+            // Show feedback
+            this.showFeedback(isCorrect, explanation, correctOption);
+
+            // Update score display
+            this.quizScore.textContent = `Score: ${this.score}`;
+
+        } catch (error) {
+            console.error('Error submitting answer:', error);
+            this.showError('Network error. Please try again.');
+        } finally {
+            // Re-enable buttons after API call completes
+            optionBtns.forEach(btn => btn.disabled = false);
+        }
     }
 
     showFeedback(isCorrect, explanation, correctAnswer) {
@@ -859,9 +967,9 @@ class DatasetBrowser {
             const data = await response.json();
 
             if (data.success) {
-                this.displayResults(data.result);
+                this.displayQuizResults(data.result);
             } else {
-                this.displayResults({
+                this.displayQuizResults({
                     score: this.score,
                     total: this.currentQuiz.questions.length,
                     answers: this.answers
@@ -870,7 +978,7 @@ class DatasetBrowser {
         } catch (error) {
             console.error('Get results error:', error);
             // Display results anyway with local data
-            this.displayResults({
+            this.displayQuizResults({
                 score: this.score,
                 total: this.currentQuiz.questions.length,
                 answers: this.answers
@@ -878,11 +986,13 @@ class DatasetBrowser {
         }
     }
 
-    displayResults(result) {
-        const score = result.score || 0;
-        const total = result.total || this.currentQuiz.questions.length;
-        const percentage = Math.round((score / total) * 100);
-        const answers = result.answers || this.answers;
+    displayQuizResults(result) {
+        // Handle API response format - score_percentage and correct_answers
+        const score = result.correct_answers ?? result.score ?? 0;
+        const total = result.total_questions ?? result.total ?? this.currentQuiz.questions.length;
+        const percentage = result.score_percentage ?? Math.round((score / total) * 100);
+        const passed = result.passed;
+        const answers = result.answer_details || result.answers || this.answers;
 
         this.quizInterface.classList.add('hidden');
         this.quizResults.classList.remove('hidden');
@@ -909,29 +1019,38 @@ class DatasetBrowser {
         this.scoreMessage.textContent = message;
         this.scoreDetails.textContent = details;
 
-        // Generate breakdown
-        this.resultsBreakdown.innerHTML = answers.map((answer, index) => `
-            <div class="result-item ${answer.isCorrect ? 'correct' : 'incorrect'}">
+        // Generate breakdown - handle both API and local format
+        this.resultsBreakdown.innerHTML = answers.map((answer, index) => {
+            // Handle API response format
+            const isCorrect = answer.is_correct ?? answer.isCorrect;
+            const correctOption = answer.correct_option ?? answer.correctAnswer;
+            const selectedOption = answer.selected_option ?? answer.selectedAnswer;
+            const questionText = answer.question_text ?? answer.question;
+            const explanation = answer.explanation || '';
+            const options = answer.options || (this.currentQuiz && this.currentQuiz.questions[index] ? this.currentQuiz.questions[index].options : []);
+
+            return `
+            <div class="result-item ${isCorrect ? 'correct' : 'incorrect'}">
                 <div class="result-header">
                     <span class="result-number">Q${index + 1}</span>
-                    <span class="result-icon">${answer.isCorrect ? '✅' : '❌'}</span>
+                    <span class="result-icon">${isCorrect ? '✅' : '❌'}</span>
                 </div>
-                <p class="result-question">${answer.question}</p>
+                <p class="result-question">${questionText}</p>
                 <p class="result-answer">
                     <strong>Your answer:</strong> 
-                    <span class="${answer.isCorrect ? 'correct-text' : 'incorrect-text'}">
-                        ${this.currentQuiz.questions[index].options[answer.selectedAnswer]}
+                    <span class="${isCorrect ? 'correct-text' : 'incorrect-text'}">
+                        ${options[selectedOption] || 'N/A'}
                     </span>
                 </p>
-                ${!answer.isCorrect ? `
+                ${!isCorrect ? `
                     <p class="result-correct">
                         <strong>Correct answer:</strong> 
-                        <span class="correct-text">${this.currentQuiz.questions[index].options[answer.correctAnswer]}</span>
+                        <span class="correct-text">${options[correctOption] || 'N/A'}</span>
                     </p>
                 ` : ''}
-                <p class="result-explanation">${answer.explanation || ''}</p>
+                <p class="result-explanation">${explanation}</p>
             </div>
-        `).join('');
+        `}).join('');
     }
 
     resetQuiz() {
