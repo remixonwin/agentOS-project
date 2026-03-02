@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -7,6 +8,7 @@
     <link rel="stylesheet" href="/static/css/style.css">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
+
 <body>
     <div class="container">
         <header class="header">
@@ -18,15 +20,12 @@
             <!-- Search Section -->
             <section class="search-section">
                 <div class="search-container">
-                    <input 
-                        type="text" 
-                        id="searchInput" 
+                    <input type="text" id="searchInput"
                         placeholder="Search datasets (e.g., sentiment analysis, image classification)..."
-                        class="search-input"
-                    >
+                        class="search-input">
                     <button id="searchBtn" class="search-btn">🔍 Search</button>
                 </div>
-                
+
                 <!-- Filters -->
                 <div class="filters">
                     <select id="taskFilter" class="filter-select">
@@ -37,15 +36,15 @@
                         <option value="translation">Translation</option>
                         <option value="summarization">Summarization</option>
                     </select>
-                    
+
                     <select id="sizeFilter" class="filter-select">
                         <option value="">All Sizes</option>
-                        <option value="small">Small (<1K)</option>
+                        <option value="small">Small (<1K)< /option>
                         <option value="medium">Medium (1K-100K)</option>
                         <option value="large">Large (100K-1M)</option>
                         <option value="huge">Huge (>1M)</option>
                     </select>
-                    
+
                     <select id="languageFilter" class="filter-select">
                         <option value="">All Languages</option>
                         <option value="en">English</option>
@@ -62,6 +61,109 @@
                 <button id="trendingBtn" class="action-btn trending">🔥 Trending</button>
                 <button id="recommendBtn" class="action-btn recommend">🎯 Recommend</button>
                 <button id="compareBtn" class="action-btn compare">📊 Compare</button>
+                <button id="quizBtn" class="action-btn quiz">❓ Quiz</button>
+            </section>
+
+            <!-- Quiz Section -->
+            <section id="quizSection" class="quiz-section hidden">
+                <button id="closeQuizBtn" class="close-quiz-btn">&times;</button>
+                <!-- Quiz Generation Form -->
+                <div id="quizGeneration" class="quiz-generation">
+                    <div class="quiz-form-card">
+                        <h2>🎯 Generate a Quiz</h2>
+                        <p class="quiz-subtitle">Test your knowledge on any topic</p>
+
+                        <div class="quiz-form">
+                            <div class="form-group">
+                                <label for="quizKeyword">Topic Keyword</label>
+                                <input type="text" id="quizKeyword"
+                                    placeholder="Enter topic (e.g., machine learning, python, transformers)"
+                                    class="quiz-input">
+                            </div>
+
+                            <div class="form-group">
+                                <label for="numQuestions">Number of Questions</label>
+                                <select id="numQuestions" class="quiz-select">
+                                    <option value="3">3 Questions</option>
+                                    <option value="5" selected>5 Questions</option>
+                                    <option value="7">7 Questions</option>
+                                    <option value="10">10 Questions</option>
+                                </select>
+                            </div>
+
+                            <button id="generateQuizBtn" class="generate-quiz-btn">
+                                🚀 Generate Quiz
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Quiz Taking Interface -->
+                <div id="quizInterface" class="quiz-interface hidden">
+                    <div class="quiz-progress-container">
+                        <div class="quiz-progress-info">
+                            <span id="questionProgress">Question 1 of 5</span>
+                            <span id="quizScore">Score: 0</span>
+                        </div>
+                        <div class="quiz-progress-bar">
+                            <div id="progressFill" class="progress-fill"></div>
+                        </div>
+                    </div>
+
+                    <div class="quiz-card">
+                        <div class="question-header">
+                            <span id="questionNumber" class="question-number">Q1</span>
+                            <h3 id="questionText" class="question-text">Question text goes here</h3>
+                        </div>
+
+                        <div id="optionsContainer" class="options-container">
+                            <!-- Options will be dynamically inserted here -->
+                        </div>
+
+                        <div id="feedbackContainer" class="feedback-container hidden">
+                            <div id="feedbackContent" class="feedback-content">
+                                <!-- Feedback will be shown after answer submission -->
+                            </div>
+                            <button id="nextQuestionBtn" class="next-btn">Next Question →</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Quiz Results -->
+                <div id="quizResults" class="quiz-results hidden">
+                    <div class="results-card">
+                        <div class="score-circle-large">
+                            <span id="finalScore">0%</span>
+                        </div>
+                        <h2 id="scoreMessage">Great Job!</h2>
+                        <p id="scoreDetails">You answered 0 out of 0 questions correctly</p>
+
+                        <div id="resultsBreakdown" class="results-breakdown">
+                            <!-- Question-by-question breakdown will be inserted here -->
+                        </div>
+
+                        <div class="results-actions">
+                            <button id="newQuizBtn" class="new-quiz-btn">
+                                🔄 Take Another Quiz
+                            </button>
+                            <button id="viewHistoryBtn" class="history-btn">
+                                📜 View History
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Quiz History -->
+                <div id="quizHistory" class="quiz-history hidden">
+                    <div class="history-card">
+                        <h2>📜 Quiz History</h2>
+                        <button id="backToQuizBtn" class="back-btn">← Back to Quiz</button>
+
+                        <div id="historyList" class="history-list">
+                            <!-- History items will be dynamically inserted here -->
+                        </div>
+                    </div>
+                </div>
             </section>
 
             <!-- Results Section -->
@@ -70,11 +172,11 @@
                     <div class="spinner"></div>
                     <p>Searching datasets...</p>
                 </div>
-                
+
                 <div id="resultsContainer" class="results-container">
                     <!-- Results will be dynamically inserted here -->
                 </div>
-                
+
                 <div id="noResults" class="no-results hidden">
                     <p>🔍 No datasets found. Try different keywords or filters.</p>
                 </div>
@@ -119,4 +221,5 @@
 
     <script src="/static/js/app.js"></script>
 </body>
+
 </html>

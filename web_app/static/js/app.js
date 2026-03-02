@@ -2,6 +2,13 @@
 
 class DatasetBrowser {
     constructor() {
+        // Quiz state
+        this.currentQuiz = null;
+        this.currentSession = null;
+        this.currentQuestionIndex = 0;
+        this.score = 0;
+        this.answers = [];
+
         this.initElements();
         this.bindEvents();
         this.initTelegramWebApp();
@@ -38,6 +45,43 @@ class DatasetBrowser {
         this.compare2 = document.getElementById('compare2');
         this.doCompare = document.getElementById('doCompare');
         this.compareResults = document.getElementById('compareResults');
+
+        // Quiz elements
+        this.quizBtn = document.getElementById('quizBtn');
+        this.quizSection = document.getElementById('quizSection');
+        this.closeQuizBtn = document.getElementById('closeQuizBtn');
+        this.quizGeneration = document.getElementById('quizGeneration');
+        this.quizInterface = document.getElementById('quizInterface');
+        this.quizResults = document.getElementById('quizResults');
+        this.quizHistory = document.getElementById('quizHistory');
+
+        // Quiz form elements
+        this.quizKeyword = document.getElementById('quizKeyword');
+        this.numQuestions = document.getElementById('numQuestions');
+        this.generateQuizBtn = document.getElementById('generateQuizBtn');
+
+        // Quiz interface elements
+        this.questionProgress = document.getElementById('questionProgress');
+        this.quizScore = document.getElementById('quizScore');
+        this.progressFill = document.getElementById('progressFill');
+        this.questionNumber = document.getElementById('questionNumber');
+        this.questionText = document.getElementById('questionText');
+        this.optionsContainer = document.getElementById('optionsContainer');
+        this.feedbackContainer = document.getElementById('feedbackContainer');
+        this.feedbackContent = document.getElementById('feedbackContent');
+        this.nextQuestionBtn = document.getElementById('nextQuestionBtn');
+
+        // Quiz results elements
+        this.finalScore = document.getElementById('finalScore');
+        this.scoreMessage = document.getElementById('scoreMessage');
+        this.scoreDetails = document.getElementById('scoreDetails');
+        this.resultsBreakdown = document.getElementById('resultsBreakdown');
+        this.newQuizBtn = document.getElementById('newQuizBtn');
+        this.viewHistoryBtn = document.getElementById('viewHistoryBtn');
+
+        // Quiz history elements
+        this.historyList = document.getElementById('historyList');
+        this.backToQuizBtn = document.getElementById('backToQuizBtn');
     }
 
     bindEvents() {
@@ -62,6 +106,15 @@ class DatasetBrowser {
         this.closeCompareModal.addEventListener('click', () => this.closeCompareModal());
         this.doCompare.addEventListener('click', () => this.handleCompare());
 
+        // Quiz events
+        this.quizBtn.addEventListener('click', () => this.showQuizSection());
+        this.closeQuizBtn.addEventListener('click', () => this.closeQuiz());
+        this.generateQuizBtn.addEventListener('click', () => this.generateQuiz());
+        this.nextQuestionBtn.addEventListener('click', () => this.nextQuestion());
+        this.newQuizBtn.addEventListener('click', () => this.resetQuiz());
+        this.viewHistoryBtn.addEventListener('click', () => this.showQuizHistory());
+        this.backToQuizBtn.addEventListener('click', () => this.showQuizGeneration());
+
         // Close modals on background click
         this.datasetModal.addEventListener('click', (e) => {
             if (e.target === this.datasetModal) this.closeDatasetModal();
@@ -78,15 +131,48 @@ class DatasetBrowser {
             webApp.ready();
             webApp.expand();
             
-            // Set theme colors
-            webApp.setHeaderColor('#6366f1');
-            webApp.setBackgroundColor('#f9fafb');
+            // Check version before using advanced features
+            const version = webApp.version || '6.0';
+            console.log('Telegram WebApp version:', version);
             
-            // Enable back button
-            webApp.BackButton.show();
-            webApp.BackButton.onClick(() => {
-                webApp.close();
-            });
+            // Parse version string (e.g., "6.0", "6.1", "7.0")
+            const versionParts = version.split('.').map(Number);
+            const majorVersion = versionParts[0] || 6;
+            const minorVersion = versionParts[1] || 0;
+            
+            // Skip all advanced features for version 6.0
+            if (majorVersion === 6 && minorVersion === 0) {
+                console.log('Running on Telegram WebApp 6.0 - advanced features disabled');
+                return; // Exit early for version 6.0
+            }
+            
+            // Only set colors if supported (version 6.1+)
+            if (majorVersion > 6 || (majorVersion === 6 && minorVersion >= 1)) {
+                try {
+                    webApp.setHeaderColor('#6366f1');
+                    webApp.setBackgroundColor('#f9fafb');
+                    console.log('Theme colors set successfully');
+                } catch (e) {
+                    console.log('Color settings not supported:', e.message);
+                }
+            } else {
+                console.log('Color settings not supported in version', version);
+            }
+            
+            // Only enable back button if supported (version 6.1+)
+            if ((majorVersion > 6 || (majorVersion === 6 && minorVersion >= 1)) && webApp.BackButton) {
+                try {
+                    webApp.BackButton.show();
+                    webApp.BackButton.onClick(() => {
+                        webApp.close();
+                    });
+                    console.log('BackButton enabled successfully');
+                } catch (e) {
+                    console.log('BackButton not supported:', e.message);
+                }
+            } else {
+                console.log('BackButton not supported in version', version);
+            }
         }
     }
 
@@ -264,8 +350,8 @@ class DatasetBrowser {
     createDatasetCard(dataset) {
         const card = document.createElement('div');
         card.className = 'dataset-card';
-        
-        const tasks = dataset.tasks ? dataset.tasks.map(task => 
+
+        const tasks = dataset.tasks ? dataset.tasks.map(task =>
             `<span class="task-tag">${this.formatTaskName(task)}</span>`
         ).join('') : '';
 
@@ -297,10 +383,10 @@ class DatasetBrowser {
 
     showDatasetModal(dataset) {
         this.modalTitle.textContent = dataset.id;
-        
+
         const features = dataset.features ? dataset.features.join(', ') : 'Unknown';
-        const splits = dataset.splits ? 
-            Object.entries(dataset.splits).map(([name, count]) => 
+        const splits = dataset.splits ?
+            Object.entries(dataset.splits).map(([name, count]) =>
                 `${name}: ${this.formatNumber(count)}`
             ).join(', ') : 'Unknown';
         const tags = dataset.tags ? dataset.tags.join(', ') : 'None';
@@ -344,9 +430,9 @@ class DatasetBrowser {
                 <div class="detail-section">
                     <h3>Tasks</h3>
                     <div class="tags">
-                        ${(dataset.tasks || []).map(task => 
-                            `<span class="task-tag">${this.formatTaskName(task)}</span>`
-                        ).join('')}
+                        ${(dataset.tasks || []).map(task =>
+            `<span class="task-tag">${this.formatTaskName(task)}</span>`
+        ).join('')}
                     </div>
                 </div>
                 
@@ -502,7 +588,7 @@ class DatasetBrowser {
     }
 
     formatTaskName(task) {
-        return task.split('-').map(word => 
+        return task.split('-').map(word =>
             word.charAt(0).toUpperCase() + word.slice(1)
         ).join(' ');
     }
@@ -527,6 +613,380 @@ class DatasetBrowser {
             'beginners': '👶 Best for Beginners'
         };
         return names[category] || category.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+    }
+
+    // ==================== QUIZ FUNCTIONS ====================
+
+    showQuizSection() {
+        // Hide main content
+        document.querySelector('.search-section').classList.add('hidden');
+        document.querySelector('.quick-actions').classList.add('hidden');
+        document.querySelector('.results-section').classList.add('hidden');
+
+        // Show quiz section
+        this.quizSection.classList.remove('hidden');
+        this.showQuizGeneration();
+    }
+
+    closeQuiz() {
+        // Reset quiz state
+        this.currentQuiz = null;
+        this.currentSession = null;
+        this.currentQuestionIndex = 0;
+        this.score = 0;
+        this.answers = [];
+
+        // Show main content
+        document.querySelector('.search-section').classList.remove('hidden');
+        document.querySelector('.quick-actions').classList.remove('hidden');
+        document.querySelector('.results-section').classList.remove('hidden');
+
+        // Hide quiz section
+        this.quizSection.classList.add('hidden');
+    }
+
+    showQuizGeneration() {
+        this.quizGeneration.classList.remove('hidden');
+        this.quizInterface.classList.add('hidden');
+        this.quizResults.classList.add('hidden');
+        this.quizHistory.classList.add('hidden');
+
+        // Reset form
+        this.quizKeyword.value = '';
+    }
+
+    async generateQuiz() {
+        const keyword = this.quizKeyword.value.trim();
+        const numQuestions = parseInt(this.numQuestions.value);
+
+        if (!keyword) {
+            this.showError('Please enter a topic keyword');
+            return;
+        }
+
+        this.generateQuizBtn.disabled = true;
+        this.generateQuizBtn.textContent = '⏳ Generating...';
+
+        try {
+            const response = await fetch('/api/quiz/generate', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    keyword: keyword,
+                    num_questions: numQuestions
+                })
+            });
+
+            const data = await response.json();
+
+            if (data.success) {
+                this.currentQuiz = data.quiz;
+                this.currentQuestionIndex = 0;
+                this.score = 0;
+                this.answers = [];
+
+                // Start quiz session
+                await this.startQuizSession(data.quiz.id);
+            } else {
+                this.showError(data.error || 'Failed to generate quiz');
+                this.generateQuizBtn.disabled = false;
+                this.generateQuizBtn.textContent = '🚀 Generate Quiz';
+            }
+        } catch (error) {
+            console.error('Generate quiz error:', error);
+            this.showError('Network error. Please try again.');
+            this.generateQuizBtn.disabled = false;
+            this.generateQuizBtn.textContent = '🚀 Generate Quiz';
+        }
+    }
+
+    async startQuizSession(quizId) {
+        try {
+            const response = await fetch('/api/quiz/session/start', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    quiz_id: quizId
+                })
+            });
+
+            const data = await response.json();
+
+            if (data.success) {
+                this.currentSession = data.session;
+                this.showQuizInterface();
+                this.displayQuestion(0);
+            } else {
+                this.showError(data.error || 'Failed to start quiz session');
+                this.generateQuizBtn.disabled = false;
+                this.generateQuizBtn.textContent = '🚀 Generate Quiz';
+            }
+        } catch (error) {
+            console.error('Start session error:', error);
+            this.showError('Network error. Please try again.');
+            this.generateQuizBtn.disabled = false;
+            this.generateQuizBtn.textContent = '🚀 Generate Quiz';
+        }
+    }
+
+    showQuizInterface() {
+        this.quizGeneration.classList.add('hidden');
+        this.quizInterface.classList.remove('hidden');
+        this.quizResults.classList.add('hidden');
+        this.quizHistory.classList.add('hidden');
+
+        // Reset button state
+        this.generateQuizBtn.disabled = false;
+        this.generateQuizBtn.textContent = '🚀 Generate Quiz';
+    }
+
+    displayQuestion(index) {
+        if (!this.currentQuiz || !this.currentQuiz.questions) {
+            return;
+        }
+
+        const question = this.currentQuiz.questions[index];
+        const totalQuestions = this.currentQuiz.questions.length;
+
+        // Update progress
+        this.questionProgress.textContent = `Question ${index + 1} of ${totalQuestions}`;
+        this.quizScore.textContent = `Score: ${this.score}`;
+        this.progressFill.style.width = `${((index + 1) / totalQuestions) * 100}%`;
+
+        // Update question
+        this.questionNumber.textContent = `Q${index + 1}`;
+        this.questionText.textContent = question.question;
+
+        // Clear previous options
+        this.optionsContainer.innerHTML = '';
+        this.feedbackContainer.classList.add('hidden');
+
+        // Create option buttons
+        question.options.forEach((option, optionIndex) => {
+            const optionBtn = document.createElement('button');
+            optionBtn.className = 'option-btn';
+            optionBtn.textContent = option;
+            optionBtn.dataset.index = optionIndex;
+            optionBtn.addEventListener('click', () => this.handleAnswerSelect(optionIndex));
+            this.optionsContainer.appendChild(optionBtn);
+        });
+    }
+
+    async handleAnswerSelect(selectedIndex) {
+        // Disable all option buttons
+        const optionBtns = this.optionsContainer.querySelectorAll('.option-btn');
+        optionBtns.forEach(btn => {
+            btn.disabled = true;
+            btn.classList.remove('selected');
+        });
+
+        // Mark selected option
+        optionBtns[selectedIndex].classList.add('selected');
+
+        const question = this.currentQuiz.questions[this.currentQuestionIndex];
+        const isCorrect = selectedIndex === question.correct_answer;
+
+        // Update score
+        if (isCorrect) {
+            this.score++;
+        }
+
+        // Store answer
+        this.answers.push({
+            question: question.question,
+            selectedAnswer: selectedIndex,
+            correctAnswer: question.correct_answer,
+            isCorrect: isCorrect,
+            explanation: question.explanation
+        });
+
+        // Visual feedback
+        optionBtns.forEach((btn, index) => {
+            if (index === question.correct_answer) {
+                btn.classList.add('correct');
+            } else if (index === selectedIndex && !isCorrect) {
+                btn.classList.add('incorrect');
+            }
+        });
+
+        // Show feedback
+        this.showFeedback(isCorrect, question.explanation, question.correct_answer);
+
+        // Update score display
+        this.quizScore.textContent = `Score: ${this.score}`;
+    }
+
+    showFeedback(isCorrect, explanation, correctAnswer) {
+        const feedbackClass = isCorrect ? 'correct-feedback' : 'incorrect-feedback';
+        const feedbackIcon = isCorrect ? '✅' : '❌';
+        const feedbackTitle = isCorrect ? 'Correct!' : 'Incorrect';
+
+        this.feedbackContent.innerHTML = `
+            <div class="${feedbackClass}">
+                <div class="feedback-header">
+                    <span class="feedback-icon">${feedbackIcon}</span>
+                    <span class="feedback-title">${feedbackTitle}</span>
+                </div>
+                <p class="explanation">${explanation || 'No explanation available.'}</p>
+            </div>
+        `;
+
+        this.feedbackContainer.classList.remove('hidden');
+
+        // Update next button text for last question
+        const isLastQuestion = this.currentQuestionIndex === this.currentQuiz.questions.length - 1;
+        this.nextQuestionBtn.textContent = isLastQuestion ? 'See Results →' : 'Next Question →';
+    }
+
+    async nextQuestion() {
+        this.currentQuestionIndex++;
+
+        if (this.currentQuestionIndex >= this.currentQuiz.questions.length) {
+            // Quiz completed - get results
+            await this.getQuizResults();
+        } else {
+            this.displayQuestion(this.currentQuestionIndex);
+        }
+    }
+
+    async getQuizResults() {
+        try {
+            const response = await fetch(`/api/quiz/result/${this.currentSession.id}`);
+            const data = await response.json();
+
+            if (data.success) {
+                this.displayResults(data.result);
+            } else {
+                this.displayResults({
+                    score: this.score,
+                    total: this.currentQuiz.questions.length,
+                    answers: this.answers
+                });
+            }
+        } catch (error) {
+            console.error('Get results error:', error);
+            // Display results anyway with local data
+            this.displayResults({
+                score: this.score,
+                total: this.currentQuiz.questions.length,
+                answers: this.answers
+            });
+        }
+    }
+
+    displayResults(result) {
+        const score = result.score || 0;
+        const total = result.total || this.currentQuiz.questions.length;
+        const percentage = Math.round((score / total) * 100);
+        const answers = result.answers || this.answers;
+
+        this.quizInterface.classList.add('hidden');
+        this.quizResults.classList.remove('hidden');
+
+        // Update score display
+        this.finalScore.textContent = `${percentage}%`;
+
+        // Set message based on score
+        let message, details;
+        if (percentage >= 90) {
+            message = '🏆 Excellent!';
+            details = `You got ${score} out of ${total} questions correct! Outstanding performance!`;
+        } else if (percentage >= 70) {
+            message = '🎉 Great Job!';
+            details = `You got ${score} out of ${total} questions correct. Well done!`;
+        } else if (percentage >= 50) {
+            message = '👍 Good Effort!';
+            details = `You got ${score} out of ${total} questions correct. Keep practicing!`;
+        } else {
+            message = '📚 Keep Learning!';
+            details = `You got ${score} out of ${total} questions correct. Don't give up!`;
+        }
+
+        this.scoreMessage.textContent = message;
+        this.scoreDetails.textContent = details;
+
+        // Generate breakdown
+        this.resultsBreakdown.innerHTML = answers.map((answer, index) => `
+            <div class="result-item ${answer.isCorrect ? 'correct' : 'incorrect'}">
+                <div class="result-header">
+                    <span class="result-number">Q${index + 1}</span>
+                    <span class="result-icon">${answer.isCorrect ? '✅' : '❌'}</span>
+                </div>
+                <p class="result-question">${answer.question}</p>
+                <p class="result-answer">
+                    <strong>Your answer:</strong> 
+                    <span class="${answer.isCorrect ? 'correct-text' : 'incorrect-text'}">
+                        ${this.currentQuiz.questions[index].options[answer.selectedAnswer]}
+                    </span>
+                </p>
+                ${!answer.isCorrect ? `
+                    <p class="result-correct">
+                        <strong>Correct answer:</strong> 
+                        <span class="correct-text">${this.currentQuiz.questions[index].options[answer.correctAnswer]}</span>
+                    </p>
+                ` : ''}
+                <p class="result-explanation">${answer.explanation || ''}</p>
+            </div>
+        `).join('');
+    }
+
+    resetQuiz() {
+        this.currentQuiz = null;
+        this.currentSession = null;
+        this.currentQuestionIndex = 0;
+        this.score = 0;
+        this.answers = [];
+
+        this.quizResults.classList.add('hidden');
+        this.quizGeneration.classList.remove('hidden');
+    }
+
+    async showQuizHistory() {
+        this.quizGeneration.classList.add('hidden');
+        this.quizInterface.classList.add('hidden');
+        this.quizResults.classList.add('hidden');
+        this.quizHistory.classList.remove('hidden');
+
+        try {
+            const response = await fetch('/api/quiz/history');
+            const data = await response.json();
+
+            if (data.success) {
+                this.displayHistory(data.history);
+            } else {
+                this.historyList.innerHTML = '<p class="no-history">No quiz history available</p>';
+            }
+        } catch (error) {
+            console.error('History error:', error);
+            this.historyList.innerHTML = '<p class="no-history">Failed to load history</p>';
+        }
+    }
+
+    displayHistory(history) {
+        if (!history || history.length === 0) {
+            this.historyList.innerHTML = '<p class="no-history">No quiz history yet. Take a quiz to see your history!</p>';
+            return;
+        }
+
+        this.historyList.innerHTML = history.map(item => {
+            const percentage = Math.round((item.score / item.total) * 100);
+            return `
+                <div class="history-item">
+                    <div class="history-info">
+                        <h4>${item.topic || 'Quiz'}</h4>
+                        <p>${item.date ? new Date(item.date).toLocaleDateString() : 'Recently'}</p>
+                    </div>
+                    <div class="history-score">
+                        <span class="score-value">${percentage}%</span>
+                        <span class="score-detail">${item.score}/${item.total}</span>
+                    </div>
+                </div>
+            `;
+        }).join('');
     }
 }
 

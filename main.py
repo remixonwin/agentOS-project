@@ -1,6 +1,7 @@
 import asyncio
 import logging
-from typing import Optional, Any
+import re
+from typing import Optional, Any, Dict
 from telegram import Update
 from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
 from dotenv import load_dotenv
@@ -23,10 +24,62 @@ logger = logging.getLogger(__name__)
 # Dictionary to keep track of conversation history per chat ID
 chat_histories = {}
 
+# Dictionary to keep track of user info per chat ID
+user_info = {}
+
+
+def get_user_display_name(update: Update) -> str:
+    """Extract the user's display name from the update."""
+    user = update.effective_user
+    if not user:
+        return "User"
+    
+    # Try to get first name, then username, then "User"
+    if user.first_name:
+        if user.last_name:
+            return f"{user.first_name} {user.last_name}"
+        return user.first_name
+    
+    if user.username:
+        return user.username
+    
+    return "User"
+
+
+def extract_name_from_message(message: str) -> Optional[str]:
+    """Extract name from messages like 'my name is X' or 'I am X'."""
+    # Pattern to match "my name is <name>"
+    pattern1 = r"(?:my name is|I am|I'm|I'm called|people call me)\s+(\w+)"
+    match = re.search(pattern1, message, re.IGNORECASE)
+    if match:
+        return match.group(1)
+    
+    # Pattern for "my name is <first> <last>"
+    pattern2 = r"(?:my name is|I am|I'm)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)"
+    match = re.search(pattern2, message, re.IGNORECASE)
+    if match:
+        return match.group(1)
+    
+    return None
+
 
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle the /start command."""
-    welcome_message = """🤖 Welcome to the Intelligent Telegram Bot!
+    user = update.effective_user
+    chat_id = update.effective_chat.id
+    
+    # Store user info
+    if user:
+        user_info[chat_id] = {
+            'first_name': user.first_name,
+            'last_name': user.last_name,
+            'username': user.username,
+            'user_id': user.id
+        }
+    
+    user_name = get_user_display_name(update)
+    
+    welcome_message = f"""🤖 Welcome to the Intelligent Telegram Bot!
 
 I'm an AI assistant with memory, various tools, and Hugging Face dataset discovery capabilities.
 
@@ -126,6 +179,8 @@ async def clear_memory_command(update: Update, context: ContextTypes.DEFAULT_TYP
         chat_id = update.effective_chat.id
         if chat_id in chat_histories:
             chat_histories[chat_id] = []
+        if chat_id in user_info:
+            user_info.pop(chat_id, None)
         await update.message.reply_text(result)
     except Exception as e:
         logger.error(f"Error clearing memory: {e}")
@@ -176,12 +231,12 @@ async def dataset_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             chat_id=update.effective_chat.id,
             action="typing"
         )
+        # Evaluate using tools directly because Llama-3 local endpoint cannot natively invoke them 
+        from tools.huggingface_tools import huggingface_dataset_tool
+        search_results = await huggingface_dataset_tool.search_datasets(keyword)
         
-        # Use the AI agent to search datasets
-        search_query = f"Search for datasets related to: {keyword}"
-        result = await ai_agent.run(search_query)
-        
-        await update.message.reply_text(result.output)
+        # The result is already nicely formatted by the tool, no need to pass it through Llama-3 again to avoid data loss.
+        await update.message.reply_text(search_results)
         
     except Exception as e:
         logger.error(f"Error in dataset command: {e}")
@@ -207,12 +262,12 @@ async def dataset_info_command(update: Update, context: ContextTypes.DEFAULT_TYP
             chat_id=update.effective_chat.id,
             action="typing"
         )
+        # Evaluate using tools directly because Llama-3 local endpoint cannot natively invoke them 
+        from tools.huggingface_tools import huggingface_dataset_tool
+        info_results = await huggingface_dataset_tool.get_dataset_info(dataset_id)
         
-        # Use the AI agent to get dataset info
-        info_query = f"Get detailed information about dataset: {dataset_id}"
-        result = await ai_agent.run(info_query)
-        
-        await update.message.reply_text(result.output)
+        # The result is already nicely formatted by the tool, no need to pass it through Llama-3 again to avoid data loss.
+        await update.message.reply_text(info_results)
         
     except Exception as e:
         logger.error(f"Error in dataset_info command: {e}")
@@ -227,12 +282,12 @@ async def dataset_trending_command(update: Update, context: ContextTypes.DEFAULT
             chat_id=update.effective_chat.id,
             action="typing"
         )
+        # Evaluate using tools directly because Llama-3 local endpoint cannot natively invoke them 
+        from tools.huggingface_tools import huggingface_dataset_tool
+        trending_results = await huggingface_dataset_tool.get_trending_datasets()
         
-        # Use the AI agent to get trending datasets
-        trending_query = "Show trending datasets"
-        result = await ai_agent.run(trending_query)
-        
-        await update.message.reply_text(result.output)
+        # The result is already nicely formatted by the tool, no need to pass it through Llama-3 again to avoid data loss.
+        await update.message.reply_text(trending_results)
         
     except Exception as e:
         logger.error(f"Error in dataset_trending command: {e}")
@@ -258,22 +313,322 @@ async def dataset_compare_command(update: Update, context: ContextTypes.DEFAULT_
             chat_id=update.effective_chat.id,
             action="typing"
         )
-        
-        # Use the AI agent to compare datasets
-        compare_query = f"Compare these datasets: {', '.join(dataset_ids)}"
-        result = await ai_agent.run(compare_query)
-        
-        await update.message.reply_text(result.output)
+        # Evaluate using tools directly because Llama-3 local endpoint cannot natively invoke them 
+        from tools.dataset_analyzer import dataset_analyzer
+        if len(dataset_ids) == 2:
+            compare_results = await dataset_analyzer.compare_datasets(dataset_ids)
+        else:
+            compare_results = "Error: Please provide exactly two dataset IDs."
+            
+        # The result is already nicely formatted by the tool, no need to pass it through Llama-3 again to avoid data loss.
+        await update.message.reply_text(compare_results)
         
     except Exception as e:
         logger.error(f"Error in dataset_compare command: {e}")
         await update.message.reply_text("❌ Error comparing datasets. Please check the dataset IDs.")
 
 
+# ==================== Quiz Commands ====================
+
+async def quiz_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handle the /quiz command."""
+    args = context.args
+    
+    if not args:
+        await show_quiz_help(update)
+        return
+    
+    subcommand = args[0].lower()
+    
+    if subcommand == "generate":
+        keyword = " ".join(args[1:])
+        if not keyword:
+            await update.message.reply_text(
+                "📝 **Quiz Generation**\n\n"
+                "Usage: `/quiz generate <keyword>`\n\n"
+                "Example: `/quiz generate sentiment analysis`"
+            )
+            return
+        await generate_quiz(update, keyword)
+    elif subcommand == "history":
+        await show_quiz_history(update)
+    elif subcommand == "stats":
+        await show_quiz_stats(update)
+    elif subcommand == "start":
+        if len(args) < 2:
+            await update.message.reply_text(
+                "📝 **Quiz Session**\n\n"
+                "Usage: `/quiz start <quiz_id>`\n\n"
+                "Generate a quiz first with `/quiz generate`"
+            )
+            return
+        quiz_id = args[1]
+        await start_quiz_session(update, quiz_id)
+    else:
+        await show_quiz_help(update)
+
+
+async def show_quiz_help(update: Update) -> None:
+    """Show quiz help message."""
+    help_message = """📝 **Quiz Commands**
+
+**Commands:**
+• `/quiz generate <keyword>` - Generate a quiz about a topic
+• `/quiz start <quiz_id>` - Start a quiz session
+• `/quiz history` - View your quiz history
+• `/quiz stats` - View your quiz statistics
+
+**Examples:**
+• `/quiz generate machine learning`
+• `/quiz generate python`
+
+**Tips:**
+• Quizzes have 5 questions by default
+• Each question has 4 options
+• You'll get instant feedback on each answer"""
+    
+    await update.message.reply_text(help_message)
+
+
+async def generate_quiz(update: Update, keyword: str) -> None:
+    """Generate a quiz."""
+    try:
+        await context.bot.send_chat_action(
+            chat_id=update.effective_chat.id,
+            action="typing"
+        )
+        
+        from tools.quiz_manager import quiz_manager
+        
+        # Generate quiz
+        quiz = await quiz_manager.generate_quiz(
+            keyword=keyword,
+            num_questions=5
+        )
+        
+        # Store session
+        from tools.quiz_logic import quiz_logic_engine
+        session = await quiz_logic_engine.create_session(
+            user_id=str(update.effective_user.id),
+            quiz=quiz,
+            mode="telegram"
+        )
+        
+        # Format quiz info
+        message = f"🎯 **Quiz Generated!**\n\n"
+        message += f"**Title:** {quiz.title}\n"
+        message += f"**Questions:** {quiz.total_questions}\n"
+        message += f"**Session ID:** `{session.id}`\n\n"
+        message += f"To start the quiz, use:\n`/quiz start {session.id}`\n\n"
+        message += f"Or I'll send you the first question now!"
+        
+        await update.message.reply_text(message, parse_mode="Markdown")
+        
+        # Start the quiz
+        await send_quiz_question(update, session, 0)
+        
+    except Exception as e:
+        logger.error(f"Error generating quiz: {e}")
+        await update.message.reply_text(f"❌ Error generating quiz: {str(e)}")
+
+
+async def start_quiz_session(update: Update, session_id: str) -> None:
+    """Start a quiz session."""
+    try:
+        from tools.quiz_logic import quiz_logic_engine
+        
+        session = await quiz_logic_engine.get_session(session_id)
+        
+        if not session:
+            await update.message.reply_text(
+                "❌ Quiz session not found. Please generate a new quiz."
+            )
+            return
+        
+        await send_quiz_question(update, session, 0)
+        
+    except Exception as e:
+        logger.error(f"Error starting quiz session: {e}")
+        await update.message.reply_text(f"❌ Error: {str(e)}")
+
+
+async def send_quiz_question(update: Update, session, question_index: int) -> None:
+    """Send a quiz question."""
+    if question_index >= session.quiz.total_questions:
+        # Quiz complete
+        await complete_quiz_session(update, session)
+        return
+    
+    question = session.quiz.questions[question_index]
+    
+    # Format question
+    options_text = ""
+    option_labels = ["A", "B", "C", "D"]
+    for i, option in enumerate(question.options):
+        options_text += f"{option_labels[i]}. {option}\n"
+    
+    message = f"❓ **Question {question_index + 1}/{session.quiz.total_questions}**\n\n"
+    message += f"{question.text}\n\n"
+    message += options_text
+    message += f"\n_Reply with A, B, C, or D to answer_"
+    
+    await update.message.reply_text(message, parse_mode="Markdown")
+
+
+async def handle_quiz_answer(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handle quiz answer messages."""
+    # This would need to be connected to the message handler
+    # For now, just acknowledge the message
+    answer = update.message.text.upper()
+    
+    valid_answers = ["A", "B", "C", "D"]
+    if answer not in valid_answers:
+        return  # Not a quiz answer
+    
+    # This is a simplified version - in production you'd track the current session
+    await update.message.reply_text(
+        f"You selected {answer}. Use `/quiz start <session_id>` to start a quiz first!"
+    )
+
+
+async def complete_quiz_session(update: Update, session) -> None:
+    """Complete a quiz session and show results."""
+    try:
+        from tools.quiz_logic import quiz_logic_engine
+        
+        result = await quiz_logic_engine.get_result(session.id)
+        
+        if not result:
+            await update.message.reply_text(
+                "❌ Could not get quiz results."
+            )
+            return
+        
+        # Format results
+        message = f"🏆 **Quiz Complete!**\n\n"
+        message += f"**Title:** {result['quiz_title']}\n"
+        message += f"**Score:** {result['correct_answers']}/{result['total_questions']} ({result['score_percentage']}%)\n"
+        
+        if result['passed']:
+            message += "✅ **PASSED!**\n"
+        else:
+            message += "❌ **Not passed** - Try again!\n"
+        
+        message += f"\n⏱️ **Time:** {result['time_taken']} seconds"
+        
+        await update.message.reply_text(message, parse_mode="Markdown")
+        
+        # Show detailed review
+        message = "📋 **Answer Review:**\n\n"
+        
+        for i, detail in enumerate(result['answer_details'], 1):
+            status = "✅" if detail['is_correct'] else "❌"
+            message += f"{i}. {status} {detail['question_text'][:50]}...\n"
+        
+        await update.message.reply_text(message, parse_mode="Markdown")
+        
+    except Exception as e:
+        logger.error(f"Error completing quiz: {e}")
+        await update.message.reply_text(f"❌ Error: {str(e)}")
+
+
+async def show_quiz_history(update: Update) -> None:
+    """Show user's quiz history."""
+    try:
+        from tools.quiz_manager import quiz_manager
+        
+        user_id = str(update.effective_user.id)
+        history = quiz_manager.get_user_history(user_id)
+        
+        message = "📊 **Your Quiz History**\n\n"
+        message += f"**Total Quizzes:** {history.get('total_quizzes_taken', 0)}\n"
+        message += f"**Average Score:** {history.get('average_score', 0)}%\n"
+        message += f"**Best Score:** {history.get('best_score', 0)}%\n"
+        
+        recent = history.get('history', [])
+        if recent:
+            message += "\n**Recent Quizzes:**\n"
+            for entry in recent[-5:]:
+                status = "✅" if entry.get('passed') else "❌"
+                message += f"{status} {entry.get('quiz_title', 'Quiz')}: {entry.get('score_percentage', 0)}%\n"
+        else:
+            message += "\n_No quizzes taken yet. Generate one with `/quiz generate <topic>`!_"
+        
+        await update.message.reply_text(message, parse_mode="Markdown")
+        
+    except Exception as e:
+        logger.error(f"Error showing quiz history: {e}")
+        await update.message.reply_text(f"❌ Error: {str(e)}")
+
+
+async def show_quiz_stats(update: Update) -> None:
+    """Show user's quiz statistics."""
+    try:
+        from tools.quiz_manager import quiz_manager
+        
+        user_id = str(update.effective_user.id)
+        stats = quiz_manager.get_user_history(user_id)
+        
+        message = "📈 **Your Quiz Statistics**\n\n"
+        message += f"🎯 **Total Questions:** {stats.get('total_questions', 0)}\n"
+        message += f"✅ **Correct Answers:** {stats.get('total_correct', 0)}\n"
+        message += f"📊 **Average Score:** {stats.get('average_score', 0)}%\n"
+        message += f"🏆 **Best Score:** {stats.get('best_score', 0)}%\n"
+        
+        await update.message.reply_text(message, parse_mode="Markdown")
+        
+    except Exception as e:
+        logger.error(f"Error showing quiz stats: {e}")
+        await update.message.reply_text(f"❌ Error: {str(e)}")
+
+
+def get_user_context_for_system_prompt(chat_id: int) -> str:
+    """Get user context to include in system prompt."""
+    if chat_id in user_info:
+        u = user_info[chat_id]
+        context_parts = []
+        if u.get('first_name'):
+            context_parts.append(f"The user's name is {u['first_name']}")
+        if u.get('username'):
+            context_parts.append(f"username: @{u['username']}")
+        if context_parts:
+            return " " + ", ".join(context_parts) + "."
+    return ""
+
+
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle regular text messages."""
     try:
         chat_id = update.effective_chat.id
+        user = update.effective_user
+        
+        # Capture and store user identity
+        if user:
+            # Check if we already have user info, if not store it
+            if chat_id not in user_info:
+                user_info[chat_id] = {
+                    'first_name': user.first_name,
+                    'last_name': user.last_name,
+                    'username': user.username,
+                    'user_id': user.id
+                }
+            else:
+                # Update with any new info
+                user_info[chat_id].update({
+                    'first_name': user.first_name or user_info[chat_id].get('first_name'),
+                    'last_name': user.last_name or user_info[chat_id].get('last_name'),
+                    'username': user.username or user_info[chat_id].get('username'),
+                })
+        
+        # Check if user is telling us their name
+        user_message_text = update.message.text
+        extracted_name = extract_name_from_message(user_message_text)
+        
+        # If user tells us their name, store it
+        if extracted_name and chat_id in user_info:
+            user_info[chat_id]['custom_name'] = extracted_name
+            # Also store in memory
+            memory_tool.store_user_info('user_name', extracted_name)
         
         # Show typing indicator
         await context.bot.send_chat_action(
@@ -282,7 +637,33 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         )
         
         # Get the user's message
-        user_message = update.message.text
+        original_message = update.message.text
+        
+        # Get user context for system prompt
+        user_context = get_user_context_for_system_prompt(chat_id)
+        custom_name = user_info.get(chat_id, {}).get('custom_name')
+        
+        # Prepend system instructions for models that ignore system prompts (like local llama-3.1)
+        system_instruction = (
+            "[INST] <<SYS>>\nYou are Grace, an intelligent TelegramBot.\n"
+            "You MUST answer the user's questions clearly, concisely, and conversationally.\n"
+            "DO NOT repeat what the user says. DO NOT output 'User:', 'Assistant:', or any similar prefixes.\n"
+            "If asked who you are or what your name is, say your name is Grace.\n"
+        )
+        
+        # Add user context if available
+        if user_context or custom_name:
+            if custom_name:
+                system_instruction += f"IMPORTANT: The user's name is {custom_name}. When asked about the user's name, respond with '{custom_name}', NOT 'Grace'.\n"
+            elif user_context:
+                system_instruction += f"IMPORTANT:{user_context} When asked about the user's name, give the user's name, not your own name (Grace).\n"
+        
+        system_instruction += "<</SYS>>\n\nQuestion: "
+        
+        # Sanitize user input to prevent prompt injection
+        # Remove or escape special tokens that could override system instructions
+        sanitized_message = original_message.replace("[/INST]", "").replace("[INST]", "").replace("<<SYS>>", "").replace("<</SYS>>", "")
+        user_message = f"{system_instruction}{sanitized_message} [/INST]"
         
         # Get history for this chat
         history = chat_histories.get(chat_id, [])
@@ -324,16 +705,16 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         )
 
 
-async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+async def error_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle errors in the telegram bot."""
     logger.error(f"Exception while handling an update: {context.error}")
     
     # Check if update is an Update object with a message
     if isinstance(update, Update) and hasattr(update, 'message') and update.message:
         try:
-            message = getattr(update, 'message', None)
-            if message:
-                await message.reply_text(
+            # Direct access to message attribute instead of getattr
+            if update.message:
+                await update.message.reply_text(
                     "❌ An unexpected error occurred. Please try again later."
                 )
         except Exception:
@@ -356,6 +737,7 @@ def main() -> None:
     application.add_handler(CommandHandler("dataset_info", dataset_info_command))
     application.add_handler(CommandHandler("dataset_trending", dataset_trending_command))
     application.add_handler(CommandHandler("dataset_compare", dataset_compare_command))
+    application.add_handler(CommandHandler("quiz", quiz_command))
     
     # Add message handler
     application.add_handler(
